@@ -3719,7 +3719,7 @@ export interface components {
             reason?: string;
         };
         Quote: {
-            /** @example NGN */
+            /** @example USD */
             currency: string;
             /**
              * @description ISO date-time with offset
@@ -4307,9 +4307,9 @@ export interface components {
              * @example 2026-12-08
              */
             to: string;
-            /** @example Africa/Lagos */
+            /** @example America/New_York */
             timezone: string;
-            /** @example NGN */
+            /** @example USD */
             currency: string;
             listings: {
                 id: string;
@@ -5244,9 +5244,9 @@ export interface components {
             googleSignUpToken?: string;
             business: {
                 name: string;
-                /** @example Africa/Lagos */
+                /** @example America/New_York */
                 timezone: string;
-                /** @example NGN */
+                /** @example USD */
                 currency: string;
                 /** @description 750 = 7.5% */
                 taxRateBps?: number;
@@ -5269,9 +5269,9 @@ export interface components {
         CreateBusinessRequest: {
             business: {
                 name: string;
-                /** @example Africa/Lagos */
+                /** @example America/New_York */
                 timezone: string;
-                /** @example NGN */
+                /** @example USD */
                 currency: string;
                 /** @description 750 = 7.5% */
                 taxRateBps?: number;
@@ -5296,9 +5296,9 @@ export interface components {
             googleSignUpToken?: string;
             business: {
                 name: string;
-                /** @example Africa/Lagos */
+                /** @example America/New_York */
                 timezone: string;
-                /** @example NGN */
+                /** @example USD */
                 currency: string;
                 /** @description 750 = 7.5% */
                 taxRateBps?: number;
@@ -5313,9 +5313,9 @@ export interface components {
             id: string;
             slug: string;
             name: string;
-            /** @example Africa/Lagos */
+            /** @example America/New_York */
             timezone: string;
-            /** @example NGN */
+            /** @example USD */
             currency: string;
             taxRateBps: number;
             taxInclusive: boolean;
@@ -5334,9 +5334,9 @@ export interface components {
         };
         BusinessUpdate: {
             name?: string;
-            /** @example Africa/Lagos */
+            /** @example America/New_York */
             timezone?: string;
-            /** @example NGN */
+            /** @example USD */
             currency?: string;
             /** @description 750 = 7.5% */
             taxRateBps?: number;

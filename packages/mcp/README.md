@@ -40,7 +40,7 @@ claude mcp add ratesspot --env RATESSPOT_API_KEY=rs_live_sk_… -- node /path/to
 
 Needs Node 26 (it runs the TypeScript directly). `RATESSPOT_API_URL` defaults to `https://api.ratesspot.com`; set it for a self-hosted server.
 
-Then ask things like: *"Set up my guesthouse: three double rooms at ₦30,000 a night, guests can pay a night's deposit by bank transfer to GTBank 0123456789"*, or *"Who's arriving tomorrow?"*, or *"Cancel Kemi's booking and tell me what she gets back."*
+Then ask things like: *"Set up my guesthouse: three double rooms at $120 a night, guests can pay a night's deposit by bank transfer"*, or *"Who's arriving tomorrow?"*, or *"Cancel Maya's booking and tell me what she gets back."*
 
 ## Tools
 
@@ -88,7 +88,7 @@ Then ask things like: *"Set up my guesthouse: three double rooms at ₦30,000 a 
 | `check_approval` | Whether something waiting for approval was approved, declined or done (and a new key, once) |
 | `cancel_booking` | Previews the refund; cancels only with `confirm: true` and the refund the person agreed to |
 
-Amounts are in normal currency units (`30000` = ₦30,000) and times are local to the business (`2026-12-08T10:00`), both in what tools take and in what they return; the tools convert to and from the API's minor units and exact times. `cancel_booking` is marked destructive, and read-only tools are marked read-only, so clients can ask before acting.
+Amounts are in normal currency units (`120` = 120 in the business's currency, e.g. $120) and times are local to the business (`2026-12-08T10:00`), both in what tools take and in what they return; the tools convert to and from the API's minor units and exact times. `cancel_booking` is marked destructive, and read-only tools are marked read-only, so clients can ask before acting.
 
 ## Safety
 

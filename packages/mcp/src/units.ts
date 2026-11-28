@@ -19,7 +19,7 @@ export function toMajor(minor: number, currency: string): number {
   return minor / 10 ** minorDigits(currency);
 }
 
-/** 2500000 kobo → "₦25,000". */
+/** 12000 cents → "$120"; 2500000 kobo → "₦25,000". */
 export function money(minor: number, currency: string): string {
   const major = toMajor(minor, currency);
   return new Intl.NumberFormat("en", {
