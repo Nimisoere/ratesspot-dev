@@ -4,7 +4,7 @@ import { readFile, stat } from "node:fs/promises";
 import { basename, extname } from "node:path";
 import * as z from "zod";
 import { createApi, RatesSpotError, type Connection, type Schemas } from "./api.ts";
-import { localNow, localTime, minuteOfDay, money, toInstant, toMinor, WEEKDAYS } from "./units.ts";
+import { localNow, localTime, minuteOfDay, minuteToTime, money, toInstant, toMinor, WEEKDAYS } from "./units.ts";
 
 /**
  * The RatesSpot MCP server. Tools are tasks a business owner would describe
@@ -13,6 +13,8 @@ import { localNow, localTime, minuteOfDay, money, toInstant, toMinor, WEEKDAYS }
  * times in the business's local time; the tools convert.
  */
 export interface McpOptions {
+  /** The clock for "today" and early departures. Tests share the API's; defaults to the real one. */
+  now?: () => Date;
   /**
    * Let add_photo read image files from this computer. Only for the local
    * (stdio) server, which runs on the owner's own machine; never on a server
@@ -60,6 +62,7 @@ async function defaultFetchImage(url: string): Promise<Uint8Array<ArrayBuffer>> 
 
 export function createRatesSpotMcp(connection: Connection, options: McpOptions = {}) {
   const fetchImage = options.fetchImage ?? defaultFetchImage;
+  const now = options.now ?? (() => new Date());
   const { api, ok, upload } = createApi(connection);
   const server = new McpServer(
     { name: "ratesspot", version: "0.1.0" },
@@ -177,7 +180,7 @@ export function createRatesSpotMcp(connection: Connection, options: McpOptions =
     },
     () =>
       run(async () => ({
-        today: localNow((await business()).timezone),
+        today: localNow((await business()).timezone, now()),
         business: await ok(api.GET("/v1/business")),
         setup: await ok(api.GET("/v1/business/setup")),
         paymentMethods: await ok(api.GET("/v1/payment-methods")),
@@ -608,6 +611,14 @@ export function createRatesSpotMcp(connection: Connection, options: McpOptions =
       }),
   );
 
+  /** A card payment page for a held booking, coming back to RatesSpot's thank-you page. */
+  async function paymentLinkFor(bookingId: string) {
+    const methods = await ok(api.GET("/v1/payment-methods"));
+    if (!methods.card || !methods.cardProvider) throw new Error("Card payments aren't on for this business: an owner connects Paystack or Stripe and switches cards on (set_payment_methods) first.");
+    const checkout = await ok(api.POST("/v1/bookings/{id}/checkout", { params: { path: { id: bookingId } }, body: { provider: methods.cardProvider } }));
+    return { url: checkout.authorizationUrl, amount: await show(checkout.amount) };
+  }
+
   const Guests = { adults: z.number().int().min(1).default(1), children: z.number().int().min(0).default(0) };
 
   server.registerTool(
@@ -651,6 +662,7 @@ export function createRatesSpotMcp(connection: Connection, options: McpOptions =
       description:
         "Book for a customer, e.g. one who called or messaged. pay_at_desk and on_arrival confirm straight away (record the money with record_payment when it's taken); " +
         "bank_transfer holds the booking until the transfer is recorded, then confirms it. " +
+        "card_link holds it for 24 hours and returns paymentLink, a card payment page to send the customer (it needs their email); paying confirms the booking. " +
         "Asking for exactly the same booking again (same listing, dates, guests, customer and payment) returns the existing one with alreadyBooked: true instead of booking twice.",
       inputSchema: z.object({
         listingId: z.string().optional(),
@@ -662,7 +674,7 @@ export function createRatesSpotMcp(connection: Connection, options: McpOptions =
           .object({ name: z.string().min(1), email: z.string().email().optional(), phone: z.string().min(5).optional() })
           .refine((c) => c.email || c.phone, "Give the customer's email or phone number")
           .describe("Name plus an email or phone. Confirmation emails need an email"),
-        payment: z.enum(["pay_at_desk", "bank_transfer", "on_arrival"]).describe("How the customer will pay"),
+        payment: z.enum(["pay_at_desk", "bank_transfer", "on_arrival", "card_link"]).describe("How the customer will pay"),
         rateId: z.string().optional(),
         discountCode: z.string().max(30).optional().describe("A discount code the customer gave (case doesn't matter); if it doesn't apply, the error says why"),
       }),
@@ -670,6 +682,7 @@ export function createRatesSpotMcp(connection: Connection, options: McpOptions =
     },
     (input) =>
       run(async () => {
+        if (input.payment === "card_link" && !input.customer.email) throw new Error("A card payment link needs the customer's email (for the receipt). Ask for it, or choose another way to pay.");
         // The key comes from the request itself, so a retry (a timeout, or the model asking twice) can never book twice.
         const fingerprint = createHash("sha256").update(JSON.stringify(canonical(input))).digest("hex");
         const body: Schemas["HoldRequest"] = {
@@ -684,6 +697,7 @@ export function createRatesSpotMcp(connection: Connection, options: McpOptions =
           ...(input.payment === "on_arrival" ? { paymentOption: "ON_ARRIVAL" as const, paymentMethod: "on_arrival" as const } : {}),
           ...(input.payment === "bank_transfer" ? { paymentMethod: "bank_transfer" as const } : {}),
           ...(input.payment === "pay_at_desk" ? { paymentMethod: "desk" as const } : {}),
+          ...(input.payment === "card_link" ? { paymentMethod: "card" as const, holdMinutes: 24 * 60 } : {}),
         };
         // If the earlier identical booking no longer stands (cancelled, expired), the next attempt number books afresh.
         for (let attempt = 0; attempt < 50; attempt++) {
@@ -691,7 +705,8 @@ export function createRatesSpotMcp(connection: Connection, options: McpOptions =
           const booking = await ok(Promise.resolve(call));
           const replayed = call.response.headers.get("idempotent-replayed") === "true";
           if (replayed && isGone(booking, new Date())) continue;
-          return { ...(await bookingView(booking)), alreadyBooked: replayed };
+          const link = input.payment === "card_link" && booking.status === "HOLD" && booking.dueNow > 0 ? await paymentLinkFor(booking.id) : null;
+          return { ...(await bookingView(booking)), alreadyBooked: replayed, ...(link ? { paymentLink: link } : {}) };
         }
         throw new Error("This exact booking has been made and cancelled too many times. Change something (e.g. the customer's details) to book it again.");
       }, { thirdParty: true }),
@@ -868,6 +883,307 @@ export function createRatesSpotMcp(connection: Connection, options: McpOptions =
           };
         }
         return { recorded: true, booking: await bookingView(await ok(api.POST("/v1/bookings/{id}/desk-payments", { params: { path: { id: input.bookingId } }, body: { amount, method: input.method } }))) };
+      }, { thirdParty: true }),
+  );
+
+  // ─── Front desk: arrivals, departures, units ─────────────────────────────
+
+  const loadBooking = (bookingId: string) => ok(api.GET("/v1/bookings/{id}", { params: { path: { id: bookingId } } }));
+  const statusWord = (status: string) => status.toLowerCase().replace("_", " ");
+
+  server.registerTool(
+    "check_in",
+    {
+      title: "Check a guest in",
+      description:
+        "Check in the customer of a confirmed booking, from its arrival day. The result shows anything still owed (record it with record_payment). " +
+        "Use find_bookings with view: arrivals to see who's due today.",
+      inputSchema: z.object({ bookingId: z.string() }),
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    },
+    (input) =>
+      run(async () => {
+        const booking = await bookingView(await ok(api.POST("/v1/bookings/{id}/check-in", { params: { path: { id: input.bookingId } } })));
+        return { checkedIn: true, booking, ...(booking.balanceDue !== (await show(0)) ? { note: `${booking.balanceDue} is still owed: record it with record_payment when it's paid.` } : {}) };
+      }, { thirdParty: true }),
+  );
+
+  server.registerTool(
+    "check_out",
+    {
+      title: "Check a guest out",
+      description:
+        "Check out a checked-in customer. On or after the last day, it's done straight away. " +
+        "Leaving early (nothing is refunded, and the unit is free from now) or with something still owed: without confirm: true it only says so, so you can check with the person first.",
+      inputSchema: z.object({ bookingId: z.string(), confirm: z.boolean().default(false).describe("Needed for an early departure or when something is still owed") }),
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
+    },
+    (input) =>
+      run(async () => {
+        const before = await loadBooking(input.bookingId);
+        if (before.status !== "CHECKED_IN") throw new Error(`${before.reference} isn't checked in (it's ${statusWord(before.status)}).`);
+        const today = localNow((await business()).timezone, now()).date;
+        const firstDay = (await local(before.start)).slice(0, 10);
+        const lastDay = (await local(before.end)).slice(0, 10);
+        // A stay over several days is early before its last day (leaving that morning is normal); one within a day, before its end time.
+        const early = firstDay === lastDay ? now().getTime() < new Date(before.end).getTime() : today < lastDay;
+        const owed = before.balanceDue > 0;
+        if ((early || owed) && !input.confirm) {
+          return {
+            checkedOut: false,
+            booking: { reference: before.reference, booked: before.itemName, customer: before.customer?.name ?? null, ends: await local(before.end) },
+            ...(early ? { early: `Booked until ${await local(before.end)}. Leaving now frees the unit; nothing is refunded.` } : {}),
+            ...(owed ? { stillOwed: await show(before.balanceDue) } : {}),
+            next: owed ? "Record what's owed with record_payment first if they're paying now, then call again with confirm: true." : "Call again with confirm: true to check them out.",
+          };
+        }
+        return { checkedOut: true, booking: await bookingView(await ok(api.POST("/v1/bookings/{id}/check-out", { params: { path: { id: input.bookingId } } }))) };
+      }, { thirdParty: true }),
+  );
+
+  server.registerTool(
+    "mark_no_show",
+    {
+      title: "Mark a no-show",
+      description: "For a customer who didn't arrive, from the arrival day: frees the unit, refunds nothing. Without confirm: true it only shows what would happen, so you can check with the person first.",
+      inputSchema: z.object({ bookingId: z.string(), confirm: z.boolean().default(false).describe("Must be true to actually mark it") }),
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+    },
+    (input) =>
+      run(async () => {
+        if (!input.confirm) {
+          const b = await loadBooking(input.bookingId);
+          if (b.status !== "CONFIRMED") throw new Error(`${b.reference} is ${statusWord(b.status)}: only confirmed bookings that haven't checked in can be no-shows.`);
+          return { markedNoShow: false, booking: { reference: b.reference, booked: b.itemName, customer: b.customer?.name ?? null, starts: await local(b.start), paid: await show(b.paid) }, wouldHappen: `The unit is freed and the ${await show(b.paid)} paid is kept.`, next: "Call again with confirm: true to mark it." };
+        }
+        return { markedNoShow: true, booking: await bookingView(await ok(api.POST("/v1/bookings/{id}/no-show", { params: { path: { id: input.bookingId } } }))) };
+      }, { thirdParty: true }),
+  );
+
+  server.registerTool(
+    "move_booking",
+    {
+      title: "Move a booking to another unit",
+      description: "Put a booking in a different unit of the same listing (e.g. Room 4 instead of Room 2), if that unit is free for the whole stay. Same price and dates.",
+      inputSchema: z.object({ bookingId: z.string(), unit: z.string().min(1).describe("The unit's name (as in list_catalog) or id") }),
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    },
+    (input) =>
+      run(async () => {
+        const booking = await loadBooking(input.bookingId);
+        if (!booking.resourceId) throw new Error(`${booking.reference} is a course booking: there's no unit to move.`);
+        const catalog = await ok(api.GET("/v1/catalog"));
+        const listing = catalog.resources.find((r) => r.id === booking.resourceId);
+        const wanted = input.unit.trim().toLowerCase();
+        const unit = listing?.units.find((u) => u.id === input.unit || u.name.trim().toLowerCase() === wanted);
+        if (!listing || !unit) throw new Error(`${listing?.name ?? "That listing"} has no unit called "${input.unit}". Its units: ${listing?.units.map((u) => u.name).join(", ") ?? "none"}.`);
+        return { moved: true, to: unit.name, booking: await bookingView(await ok(api.POST("/v1/bookings/{id}/move", { params: { path: { id: input.bookingId } }, body: { unitId: unit.id } }))) };
+      }, { thirdParty: true }),
+  );
+
+  const closureView = (c: Schemas["ClosureView"]) => ({ id: c.id, listing: c.resourceName, unit: c.unitName ?? "the whole listing", from: c.from, to: c.to, reason: c.reason });
+
+  server.registerTool(
+    "list_closures",
+    {
+      title: "List closures",
+      description: "Units and listings closed now or later (maintenance, renovations), with their ids for reopen_unit. Courses that take a room show on get_calendar.",
+      inputSchema: z.object({}),
+      annotations: { readOnlyHint: true, openWorldHint: false },
+    },
+    () => run(async () => (await ok(api.GET("/v1/catalog/closures"))).data.map(closureView), { thirdParty: true }),
+  );
+
+  server.registerTool(
+    "close_unit",
+    {
+      title: "Close a unit or listing",
+      description: "Take a unit (or a whole listing) out of service between two local dates or times, e.g. for repairs. Refused if bookings overlap: move or cancel them first. Nobody can book it while closed.",
+      inputSchema: z.object({
+        listingId: z.string(),
+        unit: z.string().optional().describe("The unit's name or id; leave out to close the whole listing"),
+        from: z.string().regex(/^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2})?$/).describe("YYYY-MM-DD or YYYY-MM-DDTHH:mm, local"),
+        to: z.string().regex(/^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2})?$/).describe("YYYY-MM-DD or YYYY-MM-DDTHH:mm, local (exclusive for dates)"),
+        reason: z.string().max(200).optional(),
+      }),
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+    },
+    (input) =>
+      run(async () => {
+        let unitId: string | null = null;
+        if (input.unit) {
+          const listing = (await ok(api.GET("/v1/catalog"))).resources.find((r) => r.id === input.listingId);
+          if (!listing) throw new Error("No listing with that id: see list_catalog.");
+          const wanted = input.unit.trim().toLowerCase();
+          const unit = listing.units.find((u) => u.id === input.unit || u.name.trim().toLowerCase() === wanted);
+          if (!unit) throw new Error(`${listing.name} has no unit called "${input.unit}". Its units: ${listing.units.map((u) => u.name).join(", ")}.`);
+          unitId = unit.id;
+        }
+        const all = (await ok(api.POST("/v1/catalog/closures", { body: { resourceId: input.listingId, unitId, from: input.from, to: input.to, reason: input.reason ?? null } }))).data;
+        return { closed: true, closures: all.filter((c) => c.resourceId === input.listingId).map(closureView) };
+      }, { thirdParty: true }),
+  );
+
+  server.registerTool(
+    "reopen_unit",
+    {
+      title: "Reopen a unit or listing",
+      description: "Remove a closure (its id from list_closures), so the unit can be booked again for those dates.",
+      inputSchema: z.object({ closureId: z.string() }),
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    },
+    (input) => run(async () => ({ reopened: true, stillClosed: (await ok(api.DELETE("/v1/catalog/closures/{id}", { params: { path: { id: input.closureId } } }))).data.map(closureView) }), { thirdParty: true }),
+  );
+
+  server.registerTool(
+    "get_booking_history",
+    {
+      title: "Booking history",
+      description: "Everything that happened to a booking, oldest first: when it was made, check-in and check-out, payments and refunds, moves and changes, with who did it.",
+      inputSchema: z.object({ bookingId: z.string() }),
+      annotations: { readOnlyHint: true, openWorldHint: false },
+    },
+    (input) =>
+      run(async () => {
+        const { data } = await ok(api.GET("/v1/bookings/{id}/timeline", { params: { path: { id: input.bookingId } } }));
+        return Promise.all(data.map(async (e) => ({ at: await local(e.at), by: e.by, what: e.summary })));
+      }, { thirdParty: true }),
+  );
+
+  server.registerTool(
+    "payment_link",
+    {
+      title: "Get a card payment link",
+      description:
+        "A card payment page for a booking that's held waiting for payment, to send the customer by WhatsApp, SMS or email. Paying confirms the booking. " +
+        "For a new booking, book with payment: card_link instead (it holds the booking for 24 hours). A held booking expires at holdExpiresAt if it isn't paid.",
+      inputSchema: z.object({ bookingId: z.string() }),
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+    },
+    (input) =>
+      run(async () => {
+        const b = await loadBooking(input.bookingId);
+        if (b.status !== "HOLD") throw new Error(`${b.reference} is ${statusWord(b.status)}: payment links are for bookings held waiting for payment.`);
+        if (b.dueNow <= 0) throw new Error(`Nothing is due now on ${b.reference}.`);
+        return { booking: { reference: b.reference, booked: b.itemName, customer: b.customer?.name ?? null, payBy: await localOrNull(b.holdExpiresAt) }, paymentLink: await paymentLinkFor(b.id) };
+      }, { thirdParty: true }),
+  );
+
+  server.registerTool(
+    "list_payments",
+    {
+      title: "List payments",
+      description: "Money in and out across bookings, newest first: cash, POS, transfers, card payments and refunds, with totals that succeeded. For 'what came in today?' or reconciling the till.",
+      inputSchema: z.object({
+        from: LocalDate.optional().describe("On or after this local date; defaults to today"),
+        to: LocalDate.optional().describe("Before this local date (exclusive); defaults to the day after from"),
+        kind: z.enum(["payments", "refunds"]).optional(),
+        method: z.enum(["cash", "pos", "bank_transfer", "manual", "paystack", "stripe"]).optional(),
+      }),
+      annotations: { readOnlyHint: true, openWorldHint: false },
+    },
+    (input) =>
+      run(async () => {
+        const tz = (await business()).timezone;
+        const from = input.from ?? localNow(tz, now()).date;
+        const next = new Date(`${from}T12:00:00Z`);
+        next.setUTCDate(next.getUTCDate() + 1);
+        const to = input.to ?? next.toISOString().slice(0, 10);
+        const rows: Schemas["PaymentRecord"][] = [];
+        let cursor: string | undefined;
+        do {
+          const page = await ok(api.GET("/v1/payments", { params: { query: { from, to, limit: 100, ...(input.kind ? { kind: input.kind === "refunds" ? "REFUND" : "CHARGE" } : {}), ...(input.method ? { provider: input.method } : {}), ...(cursor ? { cursor } : {}) } } }));
+          rows.push(...page.data);
+          cursor = page.nextCursor ?? undefined;
+        } while (cursor && rows.length < 1000);
+        const succeeded = rows.filter((r) => r.status === "SUCCEEDED");
+        const sum = (kind: string) => succeeded.filter((r) => r.kind === kind).reduce((n, r) => n + r.amount, 0);
+        const byMethod: Record<string, number> = {};
+        for (const r of succeeded) byMethod[r.provider] = (byMethod[r.provider] ?? 0) + (r.kind === "REFUND" ? -r.amount : r.amount);
+        return {
+          period: { from, to: `${to} (not included)` },
+          totals: { received: await show(sum("CHARGE")), refunded: await show(sum("REFUND")), net: await show(sum("CHARGE") - sum("REFUND")), byMethod: Object.fromEntries(await Promise.all(Object.entries(byMethod).map(async ([k, v]) => [k, await show(v)]))) },
+          payments: await Promise.all(rows.map(async (r) => ({ at: await local(r.createdAt), booking: r.bookingReference, kind: r.kind === "REFUND" ? "refund" : "payment", method: r.provider, amount: await show(r.amount), status: r.status.toLowerCase() }))),
+          ...(cursor ? { note: "Showing the first 1,000; narrow the dates for the rest." } : {}),
+        };
+      }),
+  );
+
+  const specialDayView = (d: Schemas["Hours"]["specialDays"][number], listings: Map<string, string>) => ({
+    id: d.id,
+    date: d.date,
+    for: d.resourceId ? (listings.get(d.resourceId) ?? "a listing") : "the whole business",
+    hours: d.windows.length ? d.windows.map((w) => `${minuteToTime(w.startMinute)}–${minuteToTime(w.endMinute)}`) : "closed",
+    reason: d.reason,
+  });
+  const listingNames = async () => new Map((await ok(api.GET("/v1/catalog"))).resources.map((r) => [r.id, r.name] as const));
+
+  server.registerTool(
+    "add_special_day",
+    {
+      title: "Set hours for one date",
+      description: "Different opening hours, or closed, on one date: a public holiday, an event, a short day. For the whole business or one listing. Hourly and daily bookings follow it; nightly stays aren't affected. Weekly hours are set_opening_hours.",
+      inputSchema: z.object({
+        date: LocalDate,
+        closed: z.boolean().default(false).describe("Closed all day"),
+        hours: z.array(z.object({ open: Time, close: Time })).max(10).optional().describe("The hours that day, e.g. [{open:'10:00', close:'14:00'}]; leave out when closed"),
+        listingId: z.string().optional().describe("Only this listing; leave out for the whole business"),
+        reason: z.string().max(200).optional().describe("e.g. Independence Day"),
+      }),
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    },
+    (input) =>
+      run(async () => {
+        if (!input.closed && !input.hours?.length) throw new Error("Give the hours that day, or closed: true.");
+        const windows = input.closed ? [] : input.hours!.map((h) => ({ startMinute: minuteOfDay(h.open), endMinute: minuteOfDay(h.close) }));
+        const hours = await ok(api.POST("/v1/catalog/special-days", { body: { date: input.date, windows, resourceId: input.listingId ?? null, reason: input.reason ?? null } }));
+        const names = await listingNames();
+        return { saved: true, specialDays: hours.specialDays.map((d) => specialDayView(d, names)) };
+      }, { thirdParty: true }),
+  );
+
+  server.registerTool(
+    "remove_special_day",
+    {
+      title: "Remove a special day",
+      description: "Go back to the usual weekly hours on that date (its id from add_special_day's list).",
+      inputSchema: z.object({ specialDayId: z.string() }),
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    },
+    (input) =>
+      run(async () => {
+        const hours = await ok(api.DELETE("/v1/catalog/special-days/{id}", { params: { path: { id: input.specialDayId } } }));
+        const names = await listingNames();
+        return { removed: true, specialDays: hours.specialDays.map((d) => specialDayView(d, names)) };
+      }, { thirdParty: true }),
+  );
+
+  server.registerTool(
+    "end_contract",
+    {
+      title: "End a contract early",
+      description:
+        "End a monthly or fixed-term contract before its term is up. The customer pays the notice period and the early-termination fee in the contract's terms; later instalments are cancelled and the unit frees up when the notice ends. " +
+        "Without confirm: true it only shows the fee and dates (worked out by RatesSpot), so you can check with the person first.",
+      inputSchema: z.object({ bookingId: z.string(), confirm: z.boolean().default(false).describe("Must be true to actually end it"), expectedFee: z.number().min(0).optional().describe("With confirm: the fee the preview showed, in normal currency units; if it has changed, nothing happens") }),
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
+    },
+    (input) =>
+      run(async () => {
+        const preview = await ok(api.GET("/v1/bookings/{id}/termination", { params: { path: { id: input.bookingId } } }));
+        if (!input.confirm) {
+          const b = await loadBooking(input.bookingId);
+          return {
+            ended: false,
+            booking: { reference: b.reference, booked: b.itemName, customer: b.customer?.name ?? null },
+            wouldHappen: { fee: await show(preview.fee), unitFreeFrom: await local(preview.endsAt), noticeMonths: preview.noticeMonths, instalmentsCancelled: preview.cancelledInstalments.length },
+            next: "Call again with confirm: true and expectedFee set to the fee above.",
+          };
+        }
+        if (input.expectedFee === undefined) throw new Error("Give expectedFee: the fee from the preview (call without confirm first).");
+        if ((await minor(input.expectedFee)) !== preview.fee) throw new Error(`The fee is now ${await show(preview.fee)}, not what was agreed. Nothing was changed; check with the person again.`);
+        const result = await ok(api.POST("/v1/bookings/{id}/terminate", { params: { path: { id: input.bookingId } } }));
+        return { ended: true, fee: await show(result.fee), unitFreeFrom: await local(result.endsAt), instalmentsCancelled: result.cancelledInstalments.length, next: result.fee > 0 ? "The fee is a new instalment due today: record it with record_payment when it's paid." : undefined };
       }, { thirdParty: true }),
   );
 

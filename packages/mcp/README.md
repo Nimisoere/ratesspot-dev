@@ -59,12 +59,25 @@ Then ask things like: *"Set up my guesthouse: three double rooms at ₦30,000 a 
 | `set_payment_methods` | Card on/off, bank transfer details |
 | `check_availability` | Free units or seats per day, prices, start times |
 | `quote` | Exact price, taxes, terms and ways to pay, without booking (with a discount code, if the customer has one) |
-| `book` | Book for a customer: pay at the desk, by bank transfer, or on arrival. Asking again for the identical booking returns it (`alreadyBooked: true`), never a second one |
+| `book` | Book for a customer: pay at the desk, by bank transfer, on arrival, or with a card payment link (`card_link`: held 24 hours, returns the link to send). Asking again for the identical booking returns it (`alreadyBooked: true`), never a second one |
 | `find_bookings` | Search, or today's arrivals, departures, in-house; one customer's history |
 | `find_customers` | Search customers by name, email or phone, with how often they've booked |
 | `get_occupancy` | How full a day is: units in use, closed and free per listing, arrivals, departures, open requests |
 | `get_calendar` | Who's in which unit, day by day, with closures |
 | `get_booking` | One booking in full, with what cancelling would refund |
+| `check_in` | Check a guest in, from the arrival day; says what's still owed |
+| `check_out` | Check a guest out; an early departure or money still owed is shown first and needs `confirm: true` |
+| `mark_no_show` | A guest who didn't arrive: frees the unit, refunds nothing (previews first) |
+| `move_booking` | Put a booking in another unit of the same listing, by the unit's name |
+| `close_unit` | Take a unit or a whole listing out of service between two dates (repairs, renovation) |
+| `reopen_unit` | Remove a closure |
+| `list_closures` | Units and listings closed now or later |
+| `get_booking_history` | Everything that happened to a booking, with who did it and when |
+| `payment_link` | A card payment page for a booking held waiting for payment, to send the customer |
+| `list_payments` | Money in and out for a day or a period, with totals by method (cash, POS, transfer, card, refunds) |
+| `add_special_day` | Different hours, or closed, on one date (holidays, events) for the business or one listing |
+| `remove_special_day` | Back to the usual weekly hours on that date |
+| `end_contract` | End a term contract early: shows the fee RatesSpot works out; ends it only with `confirm: true` and the agreed fee |
 | `answer_request` | Approve or decline a booking request on a listing the business approves itself (previews first) |
 | `record_payment` | Cash, POS or bank transfer received (previews first; `confirm: true` records it) |
 | `change_booking` | Change dates, guests or rate: previews the new total, changes it with `confirm: true` and the agreed total |

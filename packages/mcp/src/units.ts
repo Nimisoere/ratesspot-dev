@@ -72,3 +72,8 @@ export function toInstant(local: string, timeZone: string): string {
   guess = asUtc - offset(guess);
   return new Date(guess).toISOString();
 }
+
+/** 600 → "10:00": minutes after midnight as a local time of day. */
+export function minuteToTime(minute: number): string {
+  return `${String(Math.floor(minute / 60)).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}`;
+}

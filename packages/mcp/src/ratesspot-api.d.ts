@@ -503,6 +503,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/bookings/{id}/termination": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What ending a term contract early would cost, without doing it
+         * @description The early-termination fee, when the unit frees up and which later instalments would be cancelled, as terminateContract would do them today.
+         */
+        get: operations["previewTermination"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/bookings/{id}/terminate": {
         parameters: {
             query?: never;
@@ -834,7 +854,7 @@ export interface paths {
         put?: never;
         /**
          * Start paying for a hold online
-         * @description Creates a checkout with the provider (cardProvider from GET /v1/payment-methods) for the hold's amount due now, and returns the payment page URL. After paying, the provider sends the guest to callbackUrl with ?reference=… (Stripe adds provider=stripe); call POST /v1/checkouts/verify with both. The provider's webhook confirms the booking too, whichever arrives first.
+         * @description Creates a checkout with the provider (cardProvider from GET /v1/payment-methods) for the hold's amount due now, and returns the payment page URL. For a payment link to send a customer, leave out callbackUrl. After paying, the provider sends the guest to callbackUrl with ?reference=… (Stripe adds provider=stripe); call POST /v1/checkouts/verify with both. The provider's webhook confirms the booking too, whichever arrives first.
          */
         post: operations["startCheckout"];
         delete?: never;
@@ -2956,6 +2976,26 @@ export interface paths {
         patch: operations["renamePasskey"];
         trace?: never;
     };
+    "/v1/demo/session": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Sign in to the public demo: a hotel and a workspace, as their owner, for a few hours
+         * @description No account needed. The demo is test data, rebuilt every night, shared by everyone who opens it. Staff, payments, keys, settings and account security are locked.
+         */
+        post: operations["startDemoSession"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/auth/push": {
         parameters: {
             query?: never;
@@ -3363,6 +3403,8 @@ export interface components {
             mustChangePassword: boolean;
             /** @description Runs RatesSpot itself: can invite and suspend businesses */
             isPlatformAdmin: boolean;
+            /** @description The shared account of the public demo: staff, payments, keys, settings and account security are locked */
+            demo: boolean;
             /** @description They've confirmed their email address (needed to go live) */
             emailVerified: boolean;
             /** @description They have a second step at sign-in: an authenticator app, or a passkey */
@@ -4190,6 +4232,20 @@ export interface components {
             amount: number;
             instalmentSeq?: number;
         };
+        TerminationPreview: {
+            /**
+             * @description Charged as a new instalment due today
+             * @example 4000000
+             */
+            fee: number;
+            /**
+             * @description When the paid notice period ends and the unit frees up
+             * @example 2026-12-08T10:00:00+01:00
+             */
+            endsAt: string;
+            cancelledInstalments: number[];
+            noticeMonths: number;
+        };
         Termination: {
             /**
              * @description Amount in minor units (kobo, cents)
@@ -4479,10 +4535,10 @@ export interface components {
             provider: components["schemas"]["CardProvider"] & unknown;
             /**
              * Format: uri
-             * @description Must be on one of the business's return websites (Business: returnSites), a RatesSpot page, or localhost for test businesses. Where the provider sends the guest after paying, with ?reference=… (Stripe also adds provider=stripe)
+             * @description Leave out for a payment link sent to a customer: they come back to RatesSpot's own "Thank you" page. Otherwise it must be on one of the business's return websites (Business: returnSites), a RatesSpot page, or localhost for test businesses. Where the provider sends the guest after paying, with ?reference=… (Stripe also adds provider=stripe)
              * @example https://example.com/booking/complete
              */
-            callbackUrl: string;
+            callbackUrl?: string;
             /**
              * Format: email
              * @description Receipt email. Defaults to the hold's customer email
@@ -8990,6 +9046,91 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Booking"];
+                };
+            };
+            /** @description The request is invalid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Missing or invalid API key */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The API key lacks the scope this endpoint needs */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Not found, or belongs to another merchant */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Conflicts with current state, e.g. no units free */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Valid request the booking rules refuse, e.g. outside opening hours */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Rate limit exceeded */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    previewTermination: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What terminating would do */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TerminationPreview"];
                 };
             };
             /** @description The request is invalid */
@@ -21945,6 +22086,44 @@ export interface operations {
                 };
             };
             /** @description Not set up on this server */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    startDemoSession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Signed in to the demo */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Login"];
+                };
+            };
+            /** @description Rate limit exceeded */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description No demo on this server */
             501: {
                 headers: {
                     [name: string]: unknown;
