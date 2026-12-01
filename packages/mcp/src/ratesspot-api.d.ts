@@ -5946,7 +5946,7 @@ export interface components {
                 id: string;
                 alt: string;
             }[];
-            scopes?: ("catalog:read" | "catalog:write" | "availability:read" | "quotes:create" | "holds:create" | "bookings:read" | "bookings:list" | "bookings:write" | "payments:read" | "payments:write" | "checkout:create" | "settings:write" | "staff:write")[];
+            scopes?: ("catalog:read" | "catalog:write" | "closures:write" | "availability:read" | "quotes:create" | "holds:create" | "bookings:read" | "bookings:list" | "bookings:write" | "payments:read" | "payments:write" | "checkout:create" | "settings:write" | "staff:write")[];
             installUrl?: string;
             supportUrl?: string;
             privacyUrl?: string;
