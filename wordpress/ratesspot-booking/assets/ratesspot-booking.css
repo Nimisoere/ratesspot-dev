@@ -1,0 +1,18 @@
+/* Follows the theme's own fonts, colours and buttons (wp-element-button); only the layout is ours. */
+.ratesspot-listings { display: grid; gap: 1.5rem; grid-template-columns: repeat(var(--ratesspot-cols, 3), minmax(0, 1fr)); margin: 1.5rem 0; }
+.ratesspot-cols-1 { --ratesspot-cols: 1; }
+.ratesspot-cols-2 { --ratesspot-cols: 2; }
+.ratesspot-cols-3 { --ratesspot-cols: 3; }
+.ratesspot-cols-4 { --ratesspot-cols: 4; }
+@media (max-width: 900px) { .ratesspot-listings { grid-template-columns: repeat(min(var(--ratesspot-cols, 3), 2), minmax(0, 1fr)); } }
+@media (max-width: 600px) { .ratesspot-listings { grid-template-columns: minmax(0, 1fr); } }
+.ratesspot-card { display: flex; flex-direction: column; border: 1px solid rgba(127, 127, 127, 0.25); border-radius: 12px; overflow: hidden; }
+.ratesspot-photo img { display: block; width: 100%; height: auto; aspect-ratio: 4 / 3; object-fit: cover; }
+.ratesspot-body { display: flex; flex-direction: column; gap: 0.5rem; padding: 1rem 1.25rem 1.25rem; flex: 1; }
+.ratesspot-body > * { margin: 0; }
+.ratesspot-name { font-size: 1.15em; }
+.ratesspot-name a { text-decoration: none; color: inherit; }
+.ratesspot-tagline { opacity: 0.8; }
+.ratesspot-price { font-weight: 600; }
+.ratesspot-button { display: inline-block; align-self: flex-start; margin-top: auto; text-decoration: none; }
+.ratesspot-problem { padding: 0.75rem 1rem; border: 1px dashed #d63638; border-radius: 8px; }

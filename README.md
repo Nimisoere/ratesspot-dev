@@ -8,6 +8,7 @@
 | [`packages/mcp`](packages/mcp) | `@ratesspot/mcp`: the MCP server, so Claude and other AI assistants can set up a business and run its bookings |
 | [`apps/booking-page`](apps/booking-page) | The hosted booking page (book.ratesspot.com), built only on the SDK. Fork it to build a booking site |
 | [`examples/booking-alerts`](examples/booking-alerts) | A complete app that businesses install with OAuth, listening to webhooks |
+| [`wordpress/ratesspot-booking`](wordpress/ratesspot-booking) | A WordPress plugin: listing cards and Book buttons from a booking page's address ([guide](https://www.ratesspot.com/docs/wordpress); GPLv2 or later, as WordPress requires) |
 
 ## Start
 
