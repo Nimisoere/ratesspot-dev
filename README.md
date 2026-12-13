@@ -1,5 +1,7 @@
 # Build on RatesSpot
 
+[![M8ven Score](https://m8ven.ai/badge/mcp/nimisoere-ratesspot-dev-mwfs2u?v=1fbae0a3974ac0c2c8b042f4e2e4cb6b)](https://m8ven.ai/mcp/nimisoere-ratesspot-dev-mwfs2u?s=readme)
+
 [RatesSpot](https://ratesspot.com) is a booking engine for anything people book: rooms by the night, desks by the day, sessions by the hour, places on a course. This repository has everything you need to build on it. MIT licensed.
 
 | | |
