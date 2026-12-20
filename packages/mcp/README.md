@@ -51,7 +51,9 @@ Then ask things like: *"Set up my guesthouse: three double rooms at $120 a night
 | `create_listing` | A listing with its units and first rate |
 | `update_listing` | Name, description, features, web address, capacity, on/off |
 | `set_rate` | Add or change a price and the ways to pay it |
-| `add_photo` | A photo from an https URL, or a local image file (local server only) |
+| `add_photo` | A photo for a listing or course, or the booking page's logo or cover, from an https URL, or a local image file (local server only) |
+| `update_booking_page` | See or change the hosted booking page: colours, font, about text, contact details, terms, what guests may do themselves |
+| `publish_booking_page` | Publish it and get the link to share, with what's left for the owner to do; or hide it |
 | `create_course` | A course or event with seats on dates (or dates to be announced) |
 | `list_discount_codes` | Discount codes with their limits and how many bookings used each |
 | `create_discount_code` | A percentage or amount off, with optional limits; or switch one off |
@@ -104,12 +106,13 @@ Agents act with the authority of a key or a person, and they read text other peo
 
 ## API gaps it found (all closed)
 
-Building this is the test of whether an agent can run a business through the API alone. It found four gaps, now fixed in the API:
+Building this is the test of whether an agent can run a business through the API alone. It found five gaps, now fixed in the API:
 
 1. Every booking needed the customer's email. Now a name plus an email **or** a phone number is enough (card checkout still needs an email for the receipt).
 2. Hourly bookings needed exact times with an offset. The API now also takes local times (`2026-12-08T10:00`) in the business's timezone.
 3. Bookings couldn't be listed by date range. `GET /v1/bookings?from=&to=` now can, and `GET /v1/calendar` gives a whole unit-by-day view in one call.
 4. An agent couldn't make the key for a booking site it built. Apps can now ask for website or browser keys (never full access), and an owner approves it first (`create_website_key`).
+5. Nothing gave the hosted booking page's address. `GET /v1/brand` now has `bookingPageUrl`, which `publish_booking_page` returns.
 
 ## Develop
 
